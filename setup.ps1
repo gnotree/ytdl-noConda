@@ -1,81 +1,50 @@
-# setup.ps1
-Write-Host "Verifying base dependencies..."
-if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
-    Write-Error "Python not found. Install Python or Anaconda manually."
+# setup.ps1 - Use existing .venv or create gno-venv
+
+# Install ffmpeg via winget if missing
+if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+    winget install -e --id Gyan.FFmpeg --accept-package-agreements --accept-source-agreements
+    $env:Path = [System.Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [System.Environment]::GetEnvironmentVariable('Path', 'User')
+}
+
+# venv location
+$venvPath = Join-Path $PSScriptRoot ".venv"
+if (!(Test-Path $venvPath)) {
+    $venvPath = Join-Path $PSScriptRoot "gno-venv"
+    if (!(Test-Path $venvPath)) {
+        Write-Host "No .venv found — creating gno-venv..." -ForegroundColor Cyan
+        python -m venv $venvPath
+    }
+}
+
+# Install yt-dlp into the venv
+$pyExe = Join-Path $venvPath "Scripts\python.exe"
+if (!(Test-Path $pyExe)) {
+    Write-Error "Python executable not found in $venvPath"
     exit 1
 }
+& $pyExe -m pip install --upgrade pip yt-dlp
 
-# Check for Anaconda 3 and offer install
-$condaPath = "$env:USERPROFILE\Anaconda3\Scripts"
-if (-not (Test-Path "$condaPath\conda.exe")) {
-    Write-Host "Anaconda 3 not detected."
-    $installConda = Read-Host "Install Anaconda 3? (Y/N)"
-    if ($installConda -eq 'Y') {
-        Write-Host "Installing Anaconda 3 via winget..."
-        winget install -e --id Anaconda.Anaconda3 --silent
-        if ($?) {
-            Write-Host "Anaconda 3 installed. Restart PowerShell if needed."
-        } else {
-            Write-Error "Failed to install Anaconda 3. Install manually and rerun."
-            exit 1
-        }
-    } else {
-        Write-Host "Skipping Anaconda 3 installation."
-    }
+# Rename ytsh.py to ytdl.py if needed
+Rename-Item "$PSScriptRoot\ytsh.py" "$PSScriptRoot\ytdl.py" -ErrorAction SilentlyContinue
+
+# Add ytdl function to PowerShell profile
+$profilePath = $PROFILE.CurrentUserAllHosts
+if (!(Test-Path $profilePath)) { New-Item -Path $profilePath -ItemType File -Force }
+
+$funcDef = @"
+function ytdl {
+    param([Parameter(ValueFromRemainingArguments=`$true)] `$Args)
+    `$py = '$pyExe'
+    `$script = '$PSScriptRoot\ytdl.py'
+    if (-not (Test-Path `$script)) { Write-Error "ytdl.py not found at `$script"; return }
+    & `$py `$script @Args
+}
+"@
+
+$existingContent = Get-Content $profilePath -Raw
+if ($existingContent -notmatch [regex]::Escape("function ytdl {")) {
+    Add-Content -Path $profilePath -Value "`n$funcDef"
 }
 
-# Set up Conda environment with yt-dlp and ffmpeg (optional)
-$envName = "$env:USERNAME-ML"  # e.g., gtai8-ML
-if (Test-Path "$condaPath\conda.exe") {
-    Write-Host "Setting up Conda environment: $envName"
-    & "$condaPath\conda.exe" env create -n $envName python=3.11 --quiet 2>$null
-    if ($?) {
-        Write-Host "Environment $envName created."
-    } else {
-        Write-Host "Environment $envName may already exist."
-    }
-    & "$condaPath\conda.exe" install -n $envName yt-dlp ffmpeg -y --quiet
-    if ($?) {
-        Write-Host "yt-dlp and ffmpeg installed in $envName."
-    } else {
-        Write-Warning "Failed to install dependencies in $envName. Ensure pip install yt-dlp ffmpeg-python manually if needed."
-    }
-} else {
-    Write-Host "Installing yt-dlp via pip (no Anaconda detected)..."
-    python -m pip install yt-dlp ffmpeg-python --quiet
-    if ($?) {
-        Write-Host "yt-dlp and ffmpeg-python installed."
-    } else {
-        Write-Error "Failed to install yt-dlp. Run 'pip install yt-dlp ffmpeg-python' manually."
-        exit 1
-    }
-}
+Write-Host "Setup complete. Restart PowerShell or run '. $profilePath'. Then type 'ytdl' to run."
 
-# Prompt to add Anaconda 3 to PATH
-$addConda = Read-Host "Add Anaconda 3 to your user PATH? (Y/N)"
-if ($addConda -eq 'Y' -and (Test-Path $condaPath)) {
-    $currentPath = [Environment]::GetEnvironmentVariable("PATH", "User")
-    if ($currentPath -notlike "*$condaPath*") {
-        [Environment]::SetEnvironmentVariable("PATH", "$currentPath;$condaPath", "User")
-        Write-Host "Anaconda 3 added to user PATH. Restart PowerShell to apply."
-    } else {
-        Write-Host "Anaconda 3 already in PATH."
-    }
-} else {
-    Write-Host "Skipped adding Anaconda 3 to PATH."
-}
-
-# Prompt for alias with warning
-Write-Warning "Note: I don’t recommend adding aliases in an Administrator shell to avoid profile conflicts."
-$addAlias = Read-Host "Add 'ytsh' alias to your PowerShell profile? (Y/N)"
-if ($addAlias -eq 'Y') {
-    if (-not (Test-Path $PROFILE)) {
-        New-Item -Path $PROFILE -ItemType File -Force
-    }
-    $scriptPath = "$PWD\ytsh.py"
-    Add-Content -Path $PROFILE -Value "Set-Alias -Name ytsh -Value 'python $scriptPath'"
-    Write-Host "Alias 'ytsh' added. Restart PowerShell or run '. $PROFILE' to apply."
-    Write-Host "Run 'ytsh' to start downloading."
-} else {
-    Write-Host "Alias skipped. Run manually with: python ytsh.py"
-}
