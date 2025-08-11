@@ -102,3 +102,4 @@ The usage section explains how to interact with the tool after installation:
 
 ## Summary
 The `README.md` for `YTSlinger` is a polished, user-friendly guide that covers the tool’s purpose, installation steps, and usage instructions. Its Markdown formatting, complete with headings, subheadings, and code blocks, ensures clarity. The Spider-Man theme adds a fun twist, while the detailed setup script (`setup.ps1`) and flexible usage options make it accessible to both novice and experienced users. The screenshot captures all this in a visually appealing, dark-themed code editor interface.
+# ytdl-noConda
